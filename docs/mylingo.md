@@ -1,0 +1,2 @@
+- aswa means as well as
+- shud = should

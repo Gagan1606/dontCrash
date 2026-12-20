@@ -1,0 +1,34 @@
+# Product Decisions
+
+This log records concrete choices made to complete the demo specification. It resolves gaps in `docs/requirements.md` and its notes, using the instruction there to choose suitable answers for remaining questions. Decisions can be changed by the product owner.
+
+| ID | Decision | Basis |
+|---|---|---|
+| D-1 | The initial live-retrieval allowlist is limited to MoRTH (`morth.gov.in`, `morth.nic.in`), Gazette of India (`egazette.gov.in`), India Code (`indiacode.nic.in`), Parliament (`sansad.in`), PIB (`pib.gov.in`), Open Government Data (`data.gov.in`) only for datasets published by the named government department, IRDAI (`irdai.gov.in`), its policyholder portal (`policyholder.gov.in`), NCRB (`ncrb.gov.in`), and SIAM (`siam.in`) only for its voluntary vehicle recall dataset. | Indian-only content and official/authentic source requirement; source pages checked while preparing the spec. |
+| D-2 | The demo will not search state/UT sites, individual insurer websites, or manufacturer sites live. Their pages may be added only by updating the reviewed source register. The SIAM voluntary recall dataset is included as a named dataset publisher, not as a government body. | Keeps live search bounded while retaining a source for voluntary recalls. Government source identifies SIAM data for that specific category. |
+| D-3 | Common questions are answered database-first. Live retrieval is triggered by missing/inadequate database coverage, missing provenance, or a current-status request. | The client said the database contains most frequently asked information and only newly requested information needs scraping. |
+| D-4 | “Latest” means the newest relevant official publication/record found at lookup time, with its data period, publication date, and retrieval date shown when available. “Latest” does not mean the newest real-world event. | The client asked for a chosen definition of “latest”; public official datasets can describe earlier reporting periods. |
+| D-5 | Live source results may be cached for at most 24 hours. Current-status questions refresh older cached results. Static laws and historical reports display the version/publication date and data period. | Makes freshness practical for a demo while exposing source dates. |
+| D-6 | The app is single-tenant. Consumer and Producer users share the application, while each user can view only their own conversation history. | Client explicitly selected one tenant with a group of consumers and producers; per-user conversation access is a basic privacy boundary. |
+| D-7 | Questions and conversations persist indefinitely in the demo until an administrator removes the account or data. Users do not receive a conversation deletion control in the first demo. | Client requested persistent per-user questions/conversations; conversation deletion behavior was unspecified. |
+| D-8 | Database knowledge remains until replaced by newer data. Replaced versions and their provenance remain available for traceability. | Client requested database data to stay until swapped with latest data; version history supports citations to the data used in earlier answers. |
+| D-9 | The first demo is English-only. | Language was unspecified; English is the simplest demo choice for the supplied requirements. |
+| D-10 | Users are provisioned by an administrator for the demo. Authentication uses email/password and server-side sessions; no social login or enterprise SSO. | Client requested simple auth and no production-grade account infrastructure. |
+| D-11 | The first demo provides informational answers, not legal/insurance advice or actions such as filing complaints or claims. | The described product answers questions with evidence; no transaction or individualized advice workflow is specified. |
+| D-12 | Questions without adequate evidence in the approved source set receive a clear limitation response. Conflicting approved sources are cited and the disagreement is described unless a controlling or superseding source resolves it. | Preserves the accuracy and citation requirements. |
+| D-13 | Performance and infrastructure targets are modest demo guardrails: p95 ≤ 15 seconds for database answers and ≤ 30 seconds with live retrieval; 1 sustained RPS, bursts to 5 RPS for 60 seconds, 10 concurrent users; 95% availability during scheduled demo use; RPO ≤ 24 hours and RTO ≤ 1 business day. | Client explicitly said not to invest heavily in performance, scale, latency, or infrastructure for the demo. |
+| D-14 | Demo rate limits are 10 questions per user per minute and 100 per hour; login attempts are limited to 5 per account per 15 minutes. | A modest safeguard for a simple shared demo deployment. |
+| D-15 | Use TLS 1.2 or later when hosted outside localhost, adaptive password hashing, and environment-managed secrets. Do not build observability dashboards, tracing, or monitoring systems for the demo. | Client requested basic demo infrastructure and explicitly said to forget observability. |
+| D-16 | No source is fetched if the site’s access rules or terms prohibit the planned access, or if authorization cannot be established. No access control is bypassed. Such a source is excluded from the demo register. | Operationalizes the client’s requirement that sources be authorized, authentic, and official. |
+| D-17 | Put model access behind a small provider-neutral interface. Configure Gemini for the demo because that is the available API key, while keeping provider-specific request/response details inside the Gemini adapter. Do not implement multi-provider orchestration. Use basic direct HTTP retrieval, the existing database, and lightweight handling for required source formats. Do not use AWS services, dedicated scraper platforms, or bulky production tools. | The client asked for model-agnostic behavior and also identified Gemini as the available API key; simple components remain a constraint. |
+| D-18 | For a transient fetch or source-format parsing failure, retry once with a short timeout. If it fails again, do not use partial data to generate claims; answer from adequately sourced database information and disclose the retrieval limitation. | Protects the core accuracy and robust behavior without adding complex orchestration. |
+
+## Reviewed source examples
+
+- [MoRTH](https://morth.gov.in/recalls)
+- [Gazette of India](https://egazette.gov.in/)
+- [India Code — Motor Vehicles Act](https://www.indiacode.nic.in/indiacode/handle/123456789/1798?col=123456789%2F1362&view_type=search)
+- [MoRTH road accident dataset on data.gov.in](https://data.gov.in/catalog/stateut-wise-number-accidents-persons-killed-and-injured-road-accidents)
+- [MoRTH explanation of vehicle recall data](https://www.pib.gov.in/PressReleasePage.aspx?PRID=2039503&lang=2&reg=48)
+- [SIAM voluntary recall portal](https://www.siam.in/siam-voluntary-recall.aspx)
+
