@@ -1,0 +1,12 @@
+:80 {
+	handle /api/* {
+		reverse_proxy {$API_ORIGIN}
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}
