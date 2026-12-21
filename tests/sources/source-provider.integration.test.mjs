@@ -4,9 +4,11 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { Pool } from 'pg';
 import { runMigrations } from '../../src/db/migrate.mjs';
+import { createQuestionService } from '../../src/questions/service.mjs';
 import { SourceRetrievalProvider } from '../../src/sources/provider.mjs';
 import { SourceRepository } from '../../src/db/repositories/sources/repository.mjs';
 
+/** @param {import('node:test').TestContext} t */
 async function withDatabase(t) {
   const connectionString = process.env.TEST_DATABASE_URL;
   if (!connectionString) throw new Error('TEST_DATABASE_URL is required');
@@ -18,6 +20,7 @@ async function withDatabase(t) {
   return { pool, sourceId };
 }
 
+/** @param {import('node:test').TestContext} t @param {import('node:http').RequestListener} handler */
 async function withServer(t, handler) {
   const server = createServer(handler);
   server.listen(0, '127.0.0.1');
@@ -84,4 +87,87 @@ test('repository deduplicates identical records, versions changed content, and s
   assert.notEqual(first.id, changed.id);
   assert.equal((await repository.getFresh(baseRecord.canonicalUrl, 86400000)).id, changed.id);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM source_records WHERE source_id = $1', [sourceId])).rows[0].n, 2);
+});
+
+test('provider retries one transient HTTP failure and persists only the successful complete response', async (t) => {
+  const { pool, sourceId } = await withDatabase(t);
+  let attempts = 0;
+  const base = await withServer(t, (_request, response) => {
+    attempts += 1;
+    if (attempts === 1) { response.writeHead(503); response.end('temporary failure'); return; }
+    response.writeHead(200, { 'content-type': 'text/csv' });
+    response.end('year,count\n2024,10');
+  });
+  const url = `${base}/approved/report`;
+  const entry = { sourceId, publisher: 'Controlled source', domain: new URL(base).hostname, allowedPathPrefix: '/approved/', topic: 'safety', sourceType: 'dataset', urls: [url] };
+  const provider = new SourceRetrievalProvider({ repository: new SourceRepository(pool), registry: [entry] });
+  const result = await provider.retrieve({ question: 'crash statistics', topics: ['safety'], currentStatus: false });
+  assert.equal(attempts, 2);
+  assert.equal(result.records.length, 1);
+  assert.match(result.records[0].contentText, /2024,10/);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM source_records WHERE source_id = $1', [sourceId])).rows[0].n, 1);
+});
+
+test('provider does not save partial results when a later approved source fails', async (t) => {
+  const { pool, sourceId } = await withDatabase(t);
+  const base = await withServer(t, (request, response) => {
+    if (request.url === '/approved/fails') { response.writeHead(503); response.end('temporary failure'); return; }
+    response.writeHead(200, { 'content-type': 'text/csv' });
+    response.end('year,count\n2024,10');
+  });
+  const firstUrl = `${base}/approved/works`;
+  const secondUrl = `${base}/approved/fails`;
+  const entry = { sourceId, publisher: 'Controlled source', domain: new URL(base).hostname, allowedPathPrefix: '/approved/', topic: 'safety', sourceType: 'dataset', urls: [firstUrl, secondUrl] };
+  const provider = new SourceRetrievalProvider({ repository: new SourceRepository(pool), registry: [entry] });
+  await assert.rejects(provider.retrieve({ question: 'crash statistics', topics: ['safety'], currentStatus: false }), { code: 'UPSTREAM_FAILURE' });
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM source_records WHERE source_id = $1', [sourceId])).rows[0].n, 0);
+});
+
+test('provider retries an aborted fetch once and returns a safe timeout error', async (t) => {
+  const { pool, sourceId } = await withDatabase(t);
+  let attempts = 0;
+  const entry = { sourceId, publisher: 'Controlled source', domain: 'example.gov.in', allowedPathPrefix: '/approved/', topic: 'safety', sourceType: 'dataset', urls: ['https://example.gov.in/approved/report'] };
+  const provider = new SourceRetrievalProvider({
+    repository: new SourceRepository(pool),
+    registry: [entry],
+    timeoutMs: 5,
+    fetchImpl: async (_url, options) => {
+      attempts += 1;
+      const signal = options?.signal;
+      if (!signal) throw new Error('timeout signal missing');
+      await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      throw new Error('unreachable');
+    },
+  });
+  await assert.rejects(provider.retrieve({ question: 'crash statistics', topics: ['safety'], currentStatus: false }), { code: 'TIMEOUT' });
+  assert.equal(attempts, 2);
+});
+
+test('question service uses database evidence first and does not call live retrieval when it is sufficient', async (t) => {
+  const { pool } = await withDatabase(t);
+  let topicsCalls = 0;
+  let retrievalCalls = 0;
+  const sourceProvider = {
+    async topicsForQuestion() { topicsCalls += 1; return ['insurance']; },
+    async retrieve() { retrievalCalls += 1; return { records: [], cacheHit: false }; },
+  };
+  const modelProvider = { async generate() { return { text: 'Third party cover is required.', claims: [{ text: 'Third party cover is required.', sourceIds: ['10000000-0000-4000-8000-000000000001'] }] }; } };
+  const service = createQuestionService(pool, modelProvider, sourceProvider);
+  const answer = await service.answer('What third party insurance cover is legally required?');
+  assert.equal(answer.text, 'Third party cover is required.');
+  assert.equal(topicsCalls, 0);
+  assert.equal(retrievalCalls, 0);
+});
+
+test('question service returns a safe limitation when live retrieval fails', async (t) => {
+  const { pool } = await withDatabase(t);
+  const sourceProvider = {
+    async topicsForQuestion() { return ['safety']; },
+    async retrieve() { throw new Error('upstream secret detail'); },
+  };
+  const modelProvider = { async generate() { throw new Error('model must not be called'); } };
+  const service = createQuestionService(pool, modelProvider, sourceProvider);
+  const answer = await service.answer('Recent crash statistics in the dataset');
+  assert.equal(answer.text, 'I could not verify an answer from the available database knowledge or relevant approved sources.');
+  assert.deepEqual(answer.claims, []);
 });
