@@ -20,6 +20,12 @@ Publication dates are taken only from recognized HTML metadata. Reporting period
 
 ## Provenance and limitations
 
-Every stored source record includes its registered source ID, publisher, canonical URL, title, content hash, original text, retrieval time, and available publication/data dates. Model-facing callers receive only successfully parsed records. The current M2 source contract does not expose partial-result metadata; retrieval errors reject the call, and no partial response is returned. The source wiring feeds fallback retrieval only when database-first question retrieval returns no adequately provenanced records.
+Every stored source record includes its registered source ID, publisher, canonical URL, title, content hash, original text, retrieval time, and available publication/data dates. Model-facing callers receive only successfully parsed records. The current M2 source contract does not expose partial-result metadata; retrieval errors reject the call, and no partial response is returned. The answer orchestrator also checks approved sources for current-status questions and when a database-generated answer fails evidence validation.
 
 The source table contains the initially seeded IRDAI record. Additional approved publishers and exact document URLs require trusted registry provisioning; this module does not discover or crawl site-wide pages.
+
+## Answer integration
+
+Question orchestration searches provenance-backed database knowledge first. It uses live retrieval when no usable database evidence is available, a database answer fails evidence validation, or the user requests current status. A failed live check never contributes partial records to the answer. When the database still supports a validated answer, the response states that the live check was unavailable; otherwise the service returns a limitation with no factual claim.
+
+Evidence validation requires every material answer claim to cite source-record IDs supplied to the model. It also checks that cited source text contains relevant claim terms and any numeric values used by the claim. For relevant source statements that share topical terms but report different numbers, orchestration exposes both statements and cites both records; the module does not infer which source controls.

@@ -97,7 +97,11 @@ Response `201`:
 }
 ```
 
-The assistant answer is generated only from active database knowledge with original-source provenance. When no matching record is available, the API returns a limitation answer and does not make a model call. Live approved-source retrieval is intentionally not wired until M4 implements the `SourceProvider` contract.
+The answer flow searches provenance-backed database knowledge first. It uses approved-source retrieval when no usable database evidence is available, when a generated database answer cannot be validated against its cited evidence, or when the question requests current status. Current-status lookups use the source provider's freshness policy and include available publication, data-period, and retrieval dates in the persisted citations.
+
+Every generated material claim must cite one or more evidence records supplied to the model, and every cited record must have a publisher, title, original URL, and nonempty source text. Claims that cite unknown records or cannot be matched to their cited evidence are refused. If relevant records contain a clear topical numeric disagreement, the API returns a disagreement statement citing both records and does not choose one value without source-priority evidence.
+
+If an approved-source lookup fails, the service answers only from validated database evidence and adds a live-check-unavailable disclosure. If no such database evidence is available, it persists a safe limitation answer with no citations. Identical idempotency-key retries return the original persisted question/answer pair without repeating retrieval or model generation.
 
 The default adapter reads `GEMINI_API_KEY` from the process environment and calls Gemini 3.5 Flash-Lite using the provider-neutral model port. The key is optional at startup; without it, answer requests that need generation persist a safe provider-unavailable limitation response. Google currently lists Gemini 3.5 Flash-Lite as a stable, fast, cost-efficient model in its [model catalog](https://ai.google.dev/gemini-api/docs/models).
 
