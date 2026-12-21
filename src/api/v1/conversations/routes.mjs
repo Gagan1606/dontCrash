@@ -4,10 +4,35 @@ import { ConversationRepository } from '../../../db/repositories/conversations/r
 import { createQuestionService } from '../../../questions/service.mjs';
 import { encodeCursor, isUuid, parseCursor } from './cursors.mjs';
 
-/** @param {{pool: import('pg').Pool, modelProvider: import('../../../model-port/model-provider.mjs').ModelProvider}} options */
-export function createConversationRoutes({ pool, modelProvider }) {
+class UserWriteRateLimiter {
+  /** @param {() => number} now */
+  constructor(now) {
+    this.now = now;
+    /** @type {Map<string, number[]>} */
+    this.requests = new Map();
+  }
+
+  /** @param {string} userId */
+  allow(userId) {
+    const now = this.now();
+    const active = (this.requests.get(userId) ?? []).filter((time) => now - time < 60 * 60 * 1000);
+    const lastMinute = active.filter((time) => now - time < 60 * 1000).length;
+    if (lastMinute >= 10 || active.length >= 100) {
+      this.requests.set(userId, active);
+      return false;
+    }
+    active.push(now);
+    this.requests.set(userId, active);
+    return true;
+  }
+}
+
+/** @param {{pool: import('pg').Pool, modelProvider: import('../../../model-port/model-provider.mjs').ModelProvider, sourceProvider?: import('../../../questions/contracts/source-provider.mjs').SourceProvider & {topicsForQuestion?: (question: string) => Promise<string[]>}, now?: () => number}} options */
+export function createConversationRoutes({ pool, modelProvider, sourceProvider, now = Date.now }) {
   const repository = new ConversationRepository(pool);
-  const questionService = createQuestionService(pool, modelProvider);
+  const questionService = createQuestionService(pool, modelProvider, sourceProvider);
+  const conversationCreateLimiter = new UserWriteRateLimiter(now);
+  const questionLimiter = new UserWriteRateLimiter(now);
 
   /** @param {import('node:http').IncomingMessage} request @param {import('node:http').ServerResponse} response @param {URL} url @param {{id: string, email: string, role: string}} user */
   return async function handleConversationRoute(request, response, url, user) {
@@ -24,6 +49,7 @@ export function createConversationRoutes({ pool, modelProvider }) {
       return true;
     }
     if (path === '/api/v1/conversations' && request.method === 'POST') {
+      if (!conversationCreateLimiter.allow(user.id)) throw new ApiError(429, 'RATE_LIMITED', 'Too many write requests. Try again later.');
       const input = validateCreateConversation(await readJson(request));
       if (!input.ok) throw new ApiError(422, 'VALIDATION_ERROR', 'The request is invalid.', input.details);
       const rawKey = request.headers['idempotency-key'];
@@ -50,6 +76,7 @@ export function createConversationRoutes({ pool, modelProvider }) {
         return true;
       }
       if (request.method === 'POST') {
+        if (!questionLimiter.allow(user.id)) throw new ApiError(429, 'RATE_LIMITED', 'Too many write requests. Try again later.');
         const input = validateQuestion(await readJson(request));
         if (!input.ok) throw new ApiError(422, 'VALIDATION_ERROR', 'The request is invalid.', input.details);
         const rawKey = request.headers['idempotency-key'];

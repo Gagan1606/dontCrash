@@ -67,8 +67,8 @@ function cookieOptions(secure) {
   return `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
-/** @param {{pool: import('pg').Pool, sessionSecret: string, secureCookies?: boolean, now?: () => number, modelProvider?: import('./model-port/model-provider.mjs').ModelProvider}} options */
-export function createApp({ pool, sessionSecret, secureCookies = false, now = Date.now, modelProvider }) {
+/** @param {{pool: import('pg').Pool, sessionSecret: string, secureCookies?: boolean, now?: () => number, modelProvider?: import('./model-port/model-provider.mjs').ModelProvider, sourceProvider?: import('./questions/contracts/source-provider.mjs').SourceProvider & {topicsForQuestion?: (question: string) => Promise<string[]>}}} options */
+export function createApp({ pool, sessionSecret, secureCookies = false, now = Date.now, modelProvider, sourceProvider }) {
   if (!pool) throw new TypeError('pool is required');
   if (typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32) {
     throw new TypeError('sessionSecret must be at least 32 bytes');
@@ -77,6 +77,8 @@ export function createApp({ pool, sessionSecret, secureCookies = false, now = Da
   const conversations = createConversationRoutes({
     pool,
     modelProvider: modelProvider ?? { generate: (input) => new GeminiProvider().generate(input) },
+    sourceProvider,
+    now,
   });
   let dummyHashPromise;
 

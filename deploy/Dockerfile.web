@@ -1,0 +1,4 @@
+FROM caddy:2-alpine
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY web/index.html web/app.mjs web/api-client.mjs web/ui.mjs web/styles.css /srv/
+EXPOSE 80
