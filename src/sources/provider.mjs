@@ -34,10 +34,10 @@ export class SourceRetrievalProvider {
 
   /** @param {import('../questions/contracts/source-provider.mjs').SourceProviderRequest & {url?: string}} request */
   async retrieve(request) {
-    const registry = this.registry ?? await this.repository.listRegistry();
+    const registry = /** @type {import('./registry.mjs').RegisteredSource[]} */ (this.registry ?? await this.repository.listRegistry());
     const topics = new Set(request.topics.map((topic) => topic.toLowerCase()));
     const candidates = registry.filter((entry) => topics.has(entry.topic.toLowerCase()))
-      .flatMap((entry) => entry.urls.map((url) => ({ entry, url })))
+      .flatMap((entry) => entry.urls.map((/** @type {string} */ url) => ({ entry, url })))
       .filter(({ url }) => !request.url || request.url === url);
     if (!candidates.length) throw new SourceRetrievalError('NOT_ALLOWED', 'No registered source matches the requested topics.');
 

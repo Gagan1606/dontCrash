@@ -13,7 +13,8 @@ export function createQuestionService(pool, modelProvider, sourceProvider = crea
           ? await /** @type {typeof sourceProvider & {topicsForQuestion: (question: string) => Promise<string[]>}} */ (sourceProvider).topicsForQuestion(question) : [];
         if (!topics.length) return { text: 'I could not verify an answer from the available database knowledge or relevant approved sources.', claims: [] };
         const retrieved = await sourceProvider.retrieve({ question, topics, currentStatus: /\b(latest|current|recent|today|now)\b/i.test(question) });
-        knowledge = retrieved.records.length ? [{ id: 'live-source-result', topic_key: topics.join(' '), title: 'Approved source records', body: '', source_records: /** @type {Array<{id: string, title: string, publisher: string, canonicalUrl: string, publishedAt: string | null, dataPeriod: string | null, retrievedAt: string, contentText: string}>} */ (retrieved.records).map((record) => ({
+        const records = /** @type {Array<{id: string, title: string, publisher: string, canonicalUrl: string, publishedAt: string | null, dataPeriod: string | null, retrievedAt: string, contentText: string}>} */ (/** @type {unknown} */ (retrieved.records));
+        knowledge = records.length ? [{ id: 'live-source-result', topic_key: topics.join(' '), title: 'Approved source records', body: '', source_records: records.map((record) => ({
           id: record.id, title: record.title, publisher: record.publisher, canonical_url: record.canonicalUrl,
           published_at: record.publishedAt, data_period: record.dataPeriod, retrieved_at: record.retrievedAt, content_text: record.contentText,
         })) }] : [];

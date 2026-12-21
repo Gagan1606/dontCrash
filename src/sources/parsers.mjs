@@ -65,7 +65,7 @@ function pdfText(text) {
 
 /** @param {string} literal */
 function decodePdfLiteral(literal) {
-  return literal.replace(/\\([nrtbf()\\])/g, /** @param {string} _whole @param {string} escape */ (_whole, escape) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', '(': '(', ')': ')', '\\': '\\' })[escape])
+  return literal.replace(/\\([nrtbf()\\])/g, /** @param {string} _whole @param {string} escape */ (_whole, escape) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', '(': '(', ')': ')', '\\': '\\' })[escape] ?? '')
     .replace(/\\([0-7]{1,3})/g, /** @param {string} _whole @param {string} octal */ (_whole, octal) => String.fromCharCode(Number.parseInt(octal, 8)))
     .replace(/\\\r?\n/g, '');
 }
@@ -75,7 +75,7 @@ function stripTags(html) { return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, 
 /** @param {string} value */
 function decodeEntities(value) { return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, /** @param {string} _whole @param {string} entity */ (_whole, entity) => {
   if (entity[0] === '#') return String.fromCodePoint(entity[1].toLowerCase() === 'x' ? Number.parseInt(entity.slice(2), 16) : Number.parseInt(entity.slice(1), 10));
-  return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[entity.toLowerCase()];
+  return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[entity.toLowerCase()] ?? '';
 }); }
 /** @param {string} html @param {RegExp} pattern */
 function findDate(html, pattern) {
