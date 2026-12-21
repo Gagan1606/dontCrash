@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { ApiError, sendError, sendJson } from './api/contracts/v1/common.mjs';
 import { validateLoginInput } from './api/contracts/v1/auth.mjs';
@@ -12,6 +13,14 @@ const randomBytesAsync = promisify(randomBytes);
 const SESSION_COOKIE = 'dontcrash_session';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES = 16 * 1024;
+const WEB_ASSETS = new Map([
+  ['/', { file: new URL('../web/index.html', import.meta.url), contentType: 'text/html; charset=utf-8' }],
+  ['/index.html', { file: new URL('../web/index.html', import.meta.url), contentType: 'text/html; charset=utf-8' }],
+  ['/app.mjs', { file: new URL('../web/app.mjs', import.meta.url), contentType: 'text/javascript; charset=utf-8' }],
+  ['/api-client.mjs', { file: new URL('../web/api-client.mjs', import.meta.url), contentType: 'text/javascript; charset=utf-8' }],
+  ['/ui.mjs', { file: new URL('../web/ui.mjs', import.meta.url), contentType: 'text/javascript; charset=utf-8' }],
+  ['/styles.css', { file: new URL('../web/styles.css', import.meta.url), contentType: 'text/css; charset=utf-8' }],
+]);
 
 /** @param {import('node:http').IncomingMessage} request */
 async function readBody(request) {
@@ -183,6 +192,22 @@ export function createApp({ pool, sessionSecret, secureCookies = false, now = Da
       const handled = await conversations(request, response, url, user);
       if (handled) return;
       throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
+    }
+
+    const asset = WEB_ASSETS.get(url.pathname);
+    if (asset) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
+      }
+      const content = await readFile(asset.file);
+      response.writeHead(200, {
+        'content-type': asset.contentType,
+        'content-length': content.length,
+        'cache-control': 'no-cache',
+        'x-content-type-options': 'nosniff',
+      });
+      response.end(request.method === 'HEAD' ? undefined : content);
+      return;
     }
 
     throw new ApiError(404, 'NOT_FOUND', 'The requested endpoint was not found.');
