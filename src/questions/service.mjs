@@ -1,13 +1,23 @@
 import { retrieveKnowledge } from './retrieval.mjs';
+// @ts-expect-error Node 26 supports type-stripped TypeScript imports; config is frozen during M4.
+import { createSourceWiring } from '../app/source-wiring.ts';
 
-/** @param {import('pg').Pool} pool @param {import('../model-port/model-provider.mjs').ModelProvider} modelProvider */
-export function createQuestionService(pool, modelProvider) {
+/** @param {import('pg').Pool} pool @param {import('../model-port/model-provider.mjs').ModelProvider} modelProvider @param {import('../questions/contracts/source-provider.mjs').SourceProvider} [sourceProvider] */
+export function createQuestionService(pool, modelProvider, sourceProvider = createSourceWiring(pool)) {
   return {
     /** @param {string} question */
     async answer(question) {
-      const knowledge = await retrieveKnowledge(pool, question);
+      let knowledge = /** @type {Array<{id: string, topic_key: string, title: string, body: string, source_records: Array<{id: string, title: string, publisher: string, canonical_url: string, published_at?: string | null, data_period?: string | null, retrieved_at?: string, content_text: string}>}>} */ (await retrieveKnowledge(pool, question));
       if (!knowledge.length) {
-        return { text: 'I could not verify an answer from the available database knowledge. No approved live source provider is configured yet.', claims: [] };
+        const topics = typeof /** @type {typeof sourceProvider & {topicsForQuestion?: (question: string) => Promise<string[]>}} */ (sourceProvider).topicsForQuestion === 'function'
+          ? await /** @type {typeof sourceProvider & {topicsForQuestion: (question: string) => Promise<string[]>}} */ (sourceProvider).topicsForQuestion(question) : [];
+        if (!topics.length) return { text: 'I could not verify an answer from the available database knowledge or relevant approved sources.', claims: [] };
+        const retrieved = await sourceProvider.retrieve({ question, topics, currentStatus: /\b(latest|current|recent|today|now)\b/i.test(question) });
+        knowledge = retrieved.records.length ? [{ id: 'live-source-result', topic_key: topics.join(' '), title: 'Approved source records', body: '', source_records: /** @type {Array<{id: string, title: string, publisher: string, canonicalUrl: string, publishedAt: string | null, dataPeriod: string | null, retrievedAt: string, contentText: string}>} */ (retrieved.records).map((record) => ({
+          id: record.id, title: record.title, publisher: record.publisher, canonical_url: record.canonicalUrl,
+          published_at: record.publishedAt, data_period: record.dataPeriod, retrieved_at: record.retrievedAt, content_text: record.contentText,
+        })) }] : [];
+        if (!knowledge.length) return { text: 'I could not verify an answer from the available database knowledge or relevant approved sources.', claims: [] };
       }
       const sourceMap = new Map();
       for (const item of knowledge) for (const source of item.source_records) {
