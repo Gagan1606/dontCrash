@@ -55,3 +55,13 @@ export function renderConversationList(conversations, selectedId) {
 export function renderError(message) {
   return message ? `<p class="notice notice-error" role="alert">${escapeHtml(message)}</p>` : '';
 }
+
+/** @param {{status?: number, message?: string} | null | undefined} error @param {'login' | 'request'} [context] */
+export function formatUiError(error, context = 'request') {
+  if (error?.status === 401) {
+    return context === 'login'
+      ? error.message || 'Email or password is incorrect.'
+      : 'Your session ended. Sign in again to continue.';
+  }
+  return error?.message || 'The request could not be completed. Check your connection and try again.';
+}

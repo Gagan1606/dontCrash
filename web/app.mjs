@@ -1,5 +1,5 @@
 import { createApiClient } from './api-client.mjs';
-import { renderConversationList, renderError, renderMessages, validateQuestion } from './ui.mjs';
+import { formatUiError, renderConversationList, renderError, renderMessages, validateQuestion } from './ui.mjs';
 
 /** @param {HTMLElement} root @param {ReturnType<typeof createApiClient>} [api] */
 export function startApp(root, api = createApiClient()) {
@@ -33,14 +33,13 @@ export function startApp(root, api = createApiClient()) {
     render();
   }
 
-  function fail(error) {
+  /** @param {{status?: number, message?: string} | null | undefined} error @param {'login' | 'request'} [context] */
+  function fail(error, context = 'request') {
     if (error?.status === 401) {
       state.user = null;
       state.authError = true;
-      state.error = 'Your session ended. Sign in again to continue.';
-    } else {
-      state.error = error?.message || 'The request could not be completed. Check your connection and try again.';
     }
+    state.error = formatUiError(error, context);
   }
 
   root.addEventListener('submit', async (event) => {
@@ -56,7 +55,7 @@ export function startApp(root, api = createApiClient()) {
         const result = await api.login(String(data.get('email') || ''), String(data.get('password') || ''));
         state.user = result.user;
         await loadConversations(true);
-      } catch (error) { fail(error); }
+      } catch (error) { fail(error, state.user ? 'request' : 'login'); }
       finally { state.busy = false; render(); }
       return;
     }
