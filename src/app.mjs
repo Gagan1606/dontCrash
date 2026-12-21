@@ -5,6 +5,8 @@ import { ApiError, sendError, sendJson } from './api/contracts/v1/common.mjs';
 import { validateLoginInput } from './api/contracts/v1/auth.mjs';
 import { hashPassword, verifyPassword } from './auth/password.mjs';
 import { AttemptRateLimiter } from './auth/rate-limiter.mjs';
+import { createConversationRoutes } from './api/v1/conversations/routes.mjs';
+import { GeminiProvider } from './model-adapters/gemini/gemini-provider.mjs';
 
 const randomBytesAsync = promisify(randomBytes);
 const SESSION_COOKIE = 'dontcrash_session';
@@ -56,13 +58,17 @@ function cookieOptions(secure) {
   return `Path=/; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
-/** @param {{pool: import('pg').Pool, sessionSecret: string, secureCookies?: boolean, now?: () => number}} options */
-export function createApp({ pool, sessionSecret, secureCookies = false, now = Date.now }) {
+/** @param {{pool: import('pg').Pool, sessionSecret: string, secureCookies?: boolean, now?: () => number, modelProvider?: import('./model-port/model-provider.mjs').ModelProvider}} options */
+export function createApp({ pool, sessionSecret, secureCookies = false, now = Date.now, modelProvider }) {
   if (!pool) throw new TypeError('pool is required');
   if (typeof sessionSecret !== 'string' || Buffer.byteLength(sessionSecret) < 32) {
     throw new TypeError('sessionSecret must be at least 32 bytes');
   }
   const loginLimiter = new AttemptRateLimiter({ limit: 5, windowMs: 15 * 60 * 1000, now });
+  const conversations = createConversationRoutes({
+    pool,
+    modelProvider: modelProvider ?? { generate: (input) => new GeminiProvider().generate(input) },
+  });
   let dummyHashPromise;
 
   const server = createServer((request, response) => {
@@ -169,6 +175,14 @@ export function createApp({ pool, sessionSecret, secureCookies = false, now = Da
       if (!user) throw new ApiError(401, 'UNAUTHENTICATED', 'Authentication is required.');
       sendJson(response, 200, { user });
       return;
+    }
+
+    if (url.pathname === '/api/v1/conversations' || /^\/api\/v1\/conversations\/[^/]+\/messages$/.test(url.pathname)) {
+      const user = await getCurrentUser(request);
+      if (!user) throw new ApiError(401, 'UNAUTHENTICATED', 'Authentication is required.');
+      const handled = await conversations(request, response, url, user);
+      if (handled) return;
+      throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.');
     }
 
     throw new ApiError(404, 'NOT_FOUND', 'The requested endpoint was not found.');

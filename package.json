@@ -7,7 +7,7 @@
     "doc": "docs"
   },
   "scripts": {
-    "test": "node --test tests/auth/*.test.mjs tests/health/*.test.mjs tests/integration/*.test.mjs",
+    "test": "node --test tests/auth/*.test.mjs tests/health/*.test.mjs tests/integration/*.test.mjs tests/questions/*.test.mjs tests/conversations/*.test.mjs",
     "dev": "node --env-file-if-exists=.env --watch src/main.mjs",
     "start": "node --env-file-if-exists=.env src/main.mjs",
     "build": "npm run typecheck",
